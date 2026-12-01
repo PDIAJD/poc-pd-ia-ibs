@@ -47,7 +47,7 @@ A admissão (`decisao:admitido`) vale onde a caracterização está: no IB diret
 | Admissão (pessoa decide) | Rótulo `decisao:admitido` — só pessoa; bot é barrado |
 | Item de Backlog e seu tipo | Issue com **issue type**; sub-issue do Épico quando houver |
 | Tarefas humanas com horas | Issues do tipo **Tarefa**, sub-issues do IB, com papel, responsável e horas |
-| Status | Rótulos `status:*` (um por vez), sincronizados com o campo **Status** do Project |
+| Status | Rótulos `status:*` (um por vez), sincronizados com o campo **Status** do Project — veja [Workflow do IB](#workflow-do-ib) |
 | Iteração | Campo **Iteração** do Project; o gate Preparado exige o IB planejado numa iteração |
 | Especificação no Git | `docs/especificacao/mudancas/<nº>-<slug>/especificacao.md`, criada em **Em Análise** |
 | Aprovação da especificação | PR aprovado por **outra pessoa** (CODEOWNERS) |
@@ -57,6 +57,42 @@ A admissão (`decisao:admitido`) vale onde a caracterização está: no IB diret
 | Merge aprovado por revisor | Ruleset: 1 aprovação, CODEOWNERS, checks `testes` e `conferir` |
 | Pronto (só pessoa) | Gate: pessoa autorizada, passou por Preparado, PR mergeado, aceite, evidência, tarefas fechadas |
 | Liberado em (versão) | Ao publicar uma **release**, cada IB com PR nela recebe `versao:<tag>`, o campo **Liberado em** e um comentário |
+| Priorização | Campos do Project: **Prioridade** e **Valor de negócio** |
+| Medição (tamanho) — obrigatória | Formulário do IB: unidade **HH, SPF, PH ou Outra** + valor; o gate Preparado exige; copiada para o Project |
+| Homologação e liberação (deixam de ser status) | Campos **Homologação** e **Liberação**, atualizados pelos eventos |
+| Impedimento | `/bloquear <motivo> #<issue>` → rótulo `bloqueado`, campo **Bloqueio**, dependência *blocked by*; gates e PR barram |
+
+## Workflow do IB
+
+```
+Novo ──► Em Análise ──► Preparado ──► Em Desenvolvimento ──► Em Validação ──► Pronto
+  └──── caminho direto ────┘
+Estados adicionais (a partir de qualquer estado, com justificativa): Suspenso · Cancelado
+Acompanhamento independente do workflow: Situação da Homologação · Situação da Liberação
+Campos obrigatórios para o planejamento: Origem · Medição (tamanho)
+```
+
+| Transição | Como | O que a automação faz |
+|---|---|---|
+| Novo → Em Análise | `decisao:admitido` (IB direto) ou rótulo `status:em-analise` | Cria pasta e PR de especificação e as tarefas humanas |
+| Novo → Preparado (**caminho direto**) | Rótulo `status:preparado` | Mesmo gate; só passa se a especificação já estiver aprovada na `main` (ex.: esteira) |
+| → Preparado | Rótulo `status:preparado` | Gate: origem, **medição**, admissão, produto apto, iteração, spec aprovada, sem bloqueio |
+| → Em Desenvolvimento / Em Validação | Automático pelo PR de código (aberto / mergeado) | — |
+| → Pronto | Rótulo `status:pronto`, só pessoa | Gate Pronto; fecha o IB; Homologação = Aguardando, Liberação = Aguardando |
+| → **Suspenso** | Comentário `/suspender <motivo>` | Registra a justificativa no IB; `/retomar` volta ao status anterior |
+| → **Cancelado** | Comentário `/cancelar <motivo>` | Registra a justificativa, fecha o IB e as tarefas abertas como *not planned* |
+
+Aplicar `status:suspenso` ou `status:cancelado` à mão, ou fechar o IB como *not planned*, também funciona, mas a automação pede a justificativa.
+
+**Origem** é obrigatória no formulário (escolha *Mesma do Épico* quando o IB está dentro de um Épico).
+**Medição — unidade** é obrigatória ao abrir; o **valor** pode ficar para o planejamento, mas o gate Preparado exige os dois:
+
+| Unidade | Significado |
+|---|---|
+| HH | horas-homem |
+| SPF | Story Points (padrão SISP 3.0) |
+| PH | Pontos de História |
+| Outra | informe qual (ex.: pontos de função, complexidade, UST) |
 
 ## Tarefas que se concluem sozinhas
 
@@ -73,6 +109,54 @@ Quando o IB entra em **Em Análise**, a automação cria as tarefas humanas do c
 No caminho curto são três tarefas (revisar spec, revisar PR, aceitar); na esteira, só revisar o PR. IBs que não são Comportamento não recebem protótipo nem homologação.
 O trabalho do agente **não vira tarefa**: fica como comentário com evidência, sem horas.
 Para mudar tarefas ou horas, edite `TAREFAS_PADRAO` em `.github/scripts/regras.js`.
+
+## Campos de planejamento e situação
+
+Todos ficam no Project (criados pelo `setup.sh`) e aparecem em todas as visões, podendo ser usados para ordenar, agrupar e somar.
+
+| Campo | Tipo | Valores | Quem preenche |
+|---|---|---|---|
+| **Prioridade** | Lista | Crítica, Alta, Média, Baixa | Sugerida no formulário; confirmada pelo Responsável no planejamento |
+| **Valor de negócio** | Número | livre (ex.: 1–10) | Responsável pelo Produto |
+| **Medição (unidade)** | Lista | HH, SPF, PH, Outra | Formulário do IB (copiado pela automação) |
+| **Medição (valor)** | Número | conforme a unidade | Formulário do IB, até o planejamento |
+| **Medição (outra unidade)** | Texto | ex.: UST, pontos de função | Formulário, quando a unidade é Outra |
+| **Homologação** | Lista | Não se aplica · Aguardando · Em homologação · Homologada · Reprovada | Automação (e o Cliente pode ajustar) |
+| **Liberação** | Lista | Aguardando · Liberado em versão · Implantado · Revertido | Automação (e Especialista/CAB pode ajustar) |
+| **Bloqueio** | Texto | motivo, quem e quando | Automação, a partir do `/bloquear` |
+| **Liberado em** | Texto | tag da release | Automação |
+
+**Qual unidade?** Mantenha a mesma régua no time e no contrato. No novo fluxo o tamanho mede o esforço de **especificar, revisar e aceitar** com segurança, não só o de construir.
+
+Como a automação atualiza a situação:
+
+| Evento | Homologação | Liberação |
+|---|---|---|
+| Gate Pronto aprovado | Aguardando (se o IB tem tarefa Homologar) ou Não se aplica | Aguardando |
+| Release publicada | — | Liberado em versão |
+| `decisao:homologado` | Homologada (e fecha a tarefa Homologar) | — |
+| `decisao:homologacao-reprovada` | Reprovada (e orienta abrir IB de correção) | — |
+| `decisao:implantado` (Especialista ou CAB) | — | Implantado |
+| `decisao:revertido` | — | Revertido |
+
+"Em homologação" é ajustado à mão no Project.
+
+## Bloqueio
+
+Quando um IB tem um impedimento, comente na issue:
+
+```
+/bloquear aguardando acesso de leitura ao banco de homologação #45
+```
+
+- O motivo é **obrigatório**. `/bloquear` sozinho é recusado; aplicar o rótulo `bloqueado` à mão gera um pedido de justificativa.
+- Cada `#nº` citado vira uma dependência nativa **blocked by**, que aparece na própria issue e no Project.
+- O item recebe o rótulo `bloqueado`, e o campo **Bloqueio** registra motivo, quem e quando.
+- Enquanto bloqueado, os gates **Preparado** e **Pronto** e o **PR de código** não passam.
+- Quando **todas** as issues citadas fecham, o item é **desbloqueado automaticamente**. Se faltar alguma, a automação avisa qual.
+- Para liberar à mão: `/desbloquear acesso liberado pelo DBA`.
+
+Para um problema sem issue própria, crie uma (por exemplo, um IB do tipo Investigação ou Capacidade) e cite o número. Assim o impedimento ganha dono e prazo.
 
 ## Iterações
 
@@ -105,6 +189,9 @@ Crie pela interface do Project (*New view*). Para um quadro único de vários pr
 | Minhas tarefas | Table | `assignee:@me is:open` | Agrupar: Repository | O que é meu, em qualquer produto |
 | Capacidade | Table | `type:Tarefa iteration:@current` | Agrupar: Assignees; soma de Horas | Horas por pessoa na iteração |
 | Esperando decisão | Table | `status:"Em Validação"` | Agrupar: Repository | O que depende de uma pessoa decidir |
+| Priorizado | Table | `-type:Tarefa -status:Pronto` | Ordenar: Prioridade, Valor de negócio; soma de Estimativa | Ordem do backlog |
+| Bloqueados | Table | `label:bloqueado` | Mostrar campo Bloqueio | Impedimentos e quem resolve |
+| Pós-Pronto | Board | `status:Pronto` | Colunas: Homologação (ou Liberação) | O que falta homologar e liberar |
 | Liberados | Table | `has:"Liberado em"` | Agrupar: Liberado em | O que saiu em cada versão |
 
 Se o filtro por tipo (`type:`) não funcionar na sua versão, use os rótulos `tarefa` e `item:*`, que a automação também aplica.
@@ -149,20 +236,39 @@ Isso cria os dois cenários:
 | A1 | — | (criado pelo script) | Épico com `caminho:completo`, `intervencao:modernizacao`, `fase:legado`, `preparar-produto` + comentário com as decisões do caminho |
 | A2 | Resp. Solução | `decisao:admitido` no Épico | Decisão registrada; Épico em Em Análise |
 | A2b | (negativo) | `decisao:admitido` com conta fora de `RESPONSAVEIS` | Rótulo removido |
-| A3 | Analista | *New issue → IB · Comportamento* "Reabrir competências em lote por abrangência", Épico = nº do Épico, perguntas em branco | Sub-issue do Épico; herda a caracterização |
+| A3 | Analista | *New issue → IB · Comportamento* "Reabrir competências em lote por abrangência", Épico = nº do Épico, Origem = *Mesma do Épico*, Medição = SPF **sem valor**, perguntas em branco | Sub-issue do Épico; herda a caracterização |
 | A4 | Analista | `status:em-analise` no IB | Pasta e PR de especificação; **5 tarefas** criadas como sub-issues |
 | A5 | Analista | Na branch do PR, cole o exemplo de `docs/especificacao/_exemplos/549660-…/especificacao.md` (troque `issue: 0`), marque *Ready for review* | Check `conferir` verde |
 | A6 | Resp. Produto | **Aprove** o PR de especificação; faça merge | Tarefa "Revisar e aprovar a especificação" **fecha sozinha**, atribuída a quem aprovou |
 | A7 | Analista | `decisao:prototipo-validado` no IB | Tarefa "Validar o protótipo" fecha |
-| A8 | Resp. Solução | Tente `status:preparado` | Gate recusa: falta `decisao:produto-apto` (no Épico) e a Iteração |
-| A9 | Resp. Solução | `decisao:produto-apto` no Épico; coloque o IB na **Iteração 1** no Project; `status:preparado` | ✅ Preparado |
+| A8 | Resp. Solução | Tente `status:preparado` | Gate recusa: falta **medição (valor)**, `decisao:produto-apto` (no Épico) e a Iteração |
+| A9 | Resp. Solução | Edite o IB e preencha **Medição — valor** (ex.: 5); `decisao:produto-apto` no Épico; IB na **Iteração 1**; `status:preparado` | ✅ Preparado |
 | A10 | Dev | Branch nova; commit `test(#<nº>): cenários` com `exemplos/codigo/reabertura.test.js` em `app/`; faça também um commit **sem** `#<nº>`; abra PR com `Closes #<nº>` | IB em Em Desenvolvimento; check `conferir` **falha** listando o commit sem item; **Testes vermelho** |
 | A11 | Dev | Reescreva a mensagem do commit (`git commit --amend` ou `rebase -i`) e adicione `exemplos/codigo/reabertura.js` em `app/` com `feat(#<nº>): …` | `conferir` e **Testes verdes** |
 | A12 | Revisor | Aprove o PR; merge | Tarefa "Revisar o PR" fecha; IB em Em Validação |
 | A13 | Resp. Solução | `status:pronto` | Gate recusa: falta aceite, evidência e 1 tarefa |
 | A14 | Dev / Resp. Produto | Comente "Evidência: …" no IB; Resp. Produto aplica `decisao:aceito` (fecha a tarefa de aceite); Resp. Solução aplica `status:pronto` | ✅ Pronto; IB fechado. Homologar segue aberta |
 | A15 | Dev | `gh release create v1.0.0 --generate-notes` | IB recebe `versao:v1.0.0`, **Liberado em: v1.0.0** e comentário com a release |
-| A16 | Cliente | `decisao:homologado` no IB | Tarefa Homologar fecha; barra do Épico mostra o progresso |
+| A16 | Cliente | `decisao:homologado` no IB | Tarefa Homologar fecha; **Homologação = Homologada**; barra do Épico mostra o progresso |
+| A17 | Especialista/CAB | `decisao:implantado` no IB | **Liberação = Implantado** |
+
+### D. Suspender, retomar e cancelar (use o IB do cenário B)
+
+| # | Quem | Faça | Deve acontecer |
+|---|---|---|---|
+| D1 | Resp. Solução | Comente `/suspender` | Recusado: pede o motivo |
+| D2 | Resp. Solução | Comente `/suspender aguardando priorização do cliente` | Status **Suspenso**; justificativa registrada no IB |
+| D3 | Resp. Solução | Comente `/retomar` | Volta ao status anterior |
+| D4 | Resp. Solução | Comente `/cancelar substituído por outra demanda` | Status **Cancelado**; IB e tarefas fechados como *not planned* |
+
+### C. Bloqueio (faça entre A9 e A10)
+
+| # | Quem | Faça | Deve acontecer |
+|---|---|---|---|
+| C1 | Dev | Comente `/bloquear` no IB | Recusado: pede o motivo |
+| C2 | Dev | Crie uma issue "Liberar acesso ao banco" e comente `/bloquear aguardando acesso ao banco #<nº>` | Rótulo `bloqueado`, campo **Bloqueio** preenchido, dependência *blocked by* visível na issue |
+| C3 | Dev | Abra o PR de código | Check `conferir` falha: "item está bloqueado" |
+| C4 | Qualquer | Feche a issue "Liberar acesso ao banco" | IB desbloqueado automaticamente; o PR pode seguir (reenvie um commit para rodar o check) |
 
 ### B. Correção pequena, IB direto — "Corrigir mensagem de competência inexistente"
 
